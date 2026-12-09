@@ -35,6 +35,7 @@ jobs:
       - name: Probe inside the dev container
         run: |
           docker run --rm --privileged \
+            -v /dev/infiniband:/dev/infiniband \
             -v "${{ github.workspace }}:/workspace" \
             -v "${{ github.workspace }}/oras:/usr/local/bin/oras:ro" \
             ghcr.io/chimera-nas/chimera-dev:7523b504e2090fc082e2c7cbbcf8ee8cce27b867-amd64 \

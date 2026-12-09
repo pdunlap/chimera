@@ -23,11 +23,34 @@ ip netns exec rxeprobe rdma link add rxe_ns type rxe netdev vp1; echo "netns rdm
 ip netns exec rxeprobe rdma link show
 rdma link add rxe_root type rxe netdev vp0; echo "root-ns rdma link add rc=$?"
 rdma link show
-ip netns exec rxeprobe bash -c 'ulimit -l unlimited; rping -s -a 192.0.2.2 -p 7471 -C 3' &
-sleep 2
 ulimit -l unlimited
-timeout 30 rping -c -a 192.0.2.2 -p 7471 -C 3 -v; echo "veth rping (root ns -> netns) rc=$?"
-wait
+# rping pair: $1 = netns for server ("" = this ns), $2 = netns for client, $3 = addr, $4 = label
+rp() {
+    local sx= cx=
+    [ -n "$1" ] && sx="ip netns exec $1"
+    [ -n "$2" ] && cx="ip netns exec $2"
+    $sx timeout 25 rping -s -a "$3" -p 7471 -C 3 -v & local sp=$!
+    sleep 2
+    $cx timeout 20 rping -c -a "$3" -p 7471 -C 3 -v; echo "rping $4 client rc=$?"
+    wait $sp; echo "rping $4 server rc=$?"
+}
+echo "--- where is rxe's UDP 4791 socket? ---"
+ss -uanp | grep 4791 || echo "no 4791 socket in container ns"
+ip netns exec rxeprobe ss -uanp | grep 4791 || echo "no 4791 socket in rxeprobe ns"
+echo "--- A: loopback on rxe_root, container ns ---"
+rp "" "" 192.0.2.1 A
+echo "--- B: loopback on rxe_ns, inside rxeprobe ---"
+rp rxeprobe rxeprobe 192.0.2.2 B
+echo "--- C: container ns -> rxeprobe across veth, with capture ---"
+ip netns exec rxeprobe timeout 30 tcpdump -nn -i vp1 -c 20 udp port 4791 > /tmp/cap_vp1.txt 2>&1 &
+timeout 30 tcpdump -nn -i vp0 -c 20 udp port 4791 > /tmp/cap_vp0.txt 2>&1 &
+sleep 1
+rp rxeprobe "" 192.0.2.2 C
+sleep 1; pkill tcpdump; wait
+echo "vp0 capture:"; cat /tmp/cap_vp0.txt
+echo "vp1 capture:"; cat /tmp/cap_vp1.txt
+nstat -az 2>/dev/null | grep -i -E 'UdpNoPorts|UdpInErrors' 
+ip netns exec rxeprobe nstat -az 2>/dev/null | grep -i -E 'UdpNoPorts|UdpInErrors'
 rdma link delete rxe_root
 ip netns exec rxeprobe rdma link delete rxe_ns
 ip netns delete rxeprobe
@@ -48,7 +71,7 @@ for img in ubuntu2404 ubuntu2604; do
     ip netns exec "$ns" ip link set tap0 up
     ip netns exec "$ns" rdma link add rxe_tap type rxe netdev tap0; echo "host tap rdma link add rc=$?"
     ip netns exec "$ns" rdma link show
-    ip netns exec "$ns" bash -c 'ulimit -l unlimited; exec timeout 200 rping -s -a 10.0.0.1 -p 7471 -C 3 -v' &
+    ip netns exec "$ns" bash -c 'ulimit -l unlimited; exec timeout 120 rping -s -a 10.0.0.1 -p 7471 -C 3 -v' &
     rping_pid=$!
     log=$(mktemp)
     ip netns exec "$ns" timeout 240 qemu-system-x86_64 \

@@ -11,13 +11,14 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
 
       - name: Runner host kernel and rdma_rxe
         run: |
           set -x
+          set +e
           uname -a
           cat /etc/os-release | head -3
           find /lib/modules/$(uname -r) -name 'rdma_rxe*' || true
@@ -26,6 +27,22 @@ jobs:
           lsmod | grep -E 'rxe|ib_core' || true
           ls -l /dev/kvm /dev/infiniband || true
           rdma system show || true
+
+      - name: Baseline on the runner host (init_net)
+        run: |
+          set -x
+          set +e
+          sudo apt-get -qq update && sudo apt-get -y -qq --no-install-recommends install rdmacm-utils >/dev/null
+          sudo ip link add hv0 type veth peer name hv1
+          sudo ip addr add 198.51.100.1/24 dev hv0
+          sudo ip link set hv0 up; sudo ip link set hv1 up
+          sudo rdma link add rxe_host type rxe netdev hv0; echo "host rdma link add rc=$?"
+          ss -uan | grep 4791 || echo "no 4791 socket in init_net"
+          sudo bash -c "ulimit -l unlimited; timeout 25 rping -s -a 198.51.100.1 -p 7471 -C 3 -v" &
+          sleep 2
+          sudo bash -c "ulimit -l unlimited; timeout 20 rping -c -a 198.51.100.1 -p 7471 -C 3 -v"; echo "host loopback rping rc=$?"
+          wait
+          sudo rdma link delete rxe_host; sudo ip link delete hv0
 
       - name: Fetch oras CLI
         uses: ./.github/actions/fetch-oras

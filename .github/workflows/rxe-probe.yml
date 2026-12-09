@@ -22,6 +22,7 @@ jobs:
           cat /etc/os-release | head -3
           find /lib/modules/$(uname -r) -name 'rdma_rxe*' || true
           sudo modprobe rdma_rxe; echo "host modprobe rc=$?"
+          sudo modprobe rdma_ucm; echo "host modprobe rdma_ucm rc=$?"
           lsmod | grep -E 'rxe|ib_core' || true
           ls -l /dev/kvm /dev/infiniband || true
           rdma system show || true

@@ -2,7 +2,7 @@ name: rdma krb trial
 
 on:
   push:
-    branches: [chim-437-trial]
+    branches: [chim-437-trial, chim-437-red]
 
 permissions:
   contents: read

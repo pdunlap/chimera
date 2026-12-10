@@ -879,6 +879,17 @@ jobs:
                   # above, so this shard has none.  Fetch the one image its
                   # tests boot.
                   ninja kvm_${KVM_IMAGE}_image
+                  # The Soft-RoCE guests (kerberos_rdma) need an rxe provider
+                  # without the inline and SGE length bugs of the rdma-core
+                  # this image ships; see kvm/build_rxe_provider.sh.  The
+                  # nfstest shards boot none of them.
+                  case "$CATEGORY" in
+                    *-nfstest) ;;
+                    *)
+                      CHIMERA_KVM_RXE_PROVIDER=$(/workspace/kvm/build_rxe_provider.sh /tmp/rxe-provider)
+                      export CHIMERA_KVM_RXE_PROVIDER
+                      ;;
+                  esac
                   ;;
               esac
               # An empty shard is reported, not failed.  It means the label is

@@ -5,6 +5,7 @@
 set(CHIMERA_BINARY ${CMAKE_BINARY_DIR}/src/daemon/chimera)
 set(NFS_WRAPPER ${CMAKE_SOURCE_DIR}/kvm/kvm_nfs_test_wrapper.sh)
 set(NFS_KRB_WRAPPER ${CMAKE_SOURCE_DIR}/kvm/kvm_nfs_kerberos_test_wrapper.sh)
+set(NFS_RDMA_KRB_WRAPPER ${CMAKE_SOURCE_DIR}/kvm/kvm_nfs_rdma_kerberos_test_wrapper.sh)
 set(NFS_REBOOT_WRAPPER ${CMAKE_SOURCE_DIR}/kvm/kvm_nfs_reboot_test_wrapper.sh)
 set(NFS3_DRC_REBOOT_WRAPPER ${CMAKE_SOURCE_DIR}/kvm/kvm_nfs3_drc_reboot_test_wrapper.sh)
 set(NFS3_NLM_RECLAIM_WRAPPER ${CMAKE_SOURCE_DIR}/kvm/kvm_nfs3_nlm_reclaim_reboot_test_wrapper.sh)
@@ -412,6 +413,51 @@ foreach(image_spec ${KVM_IMAGES})
         PROPERTIES LABELS "kvm;${IMAGE_NAME};rpcsec_gss" PROCESSORS 2
         SKIP_RETURN_CODE 77
         ENVIRONMENT "MOUNT_SEC=krb5p")
+
+    # Kerberos over NFS-over-RDMA, on Soft-RoCE: chimera in one guest, a real
+    # Linux client with a machine keytab and rpc.gssd in another (Soft-RoCE
+    # works only in the kernel's initial netns, so chimera cannot stay in this
+    # container).  Over RDMA chimera serves sec=sys and krb5 and refuses krb5i
+    # and krb5p (RPCSEC_GSS integrity and privacy) with AUTH_BADCRED, which the
+    # client reports as permission denied.  The sys case proves the client's
+    # fallback: under NFSv4.1 it first sends its state-management calls with
+    # its machine credential under krb5i, and switches to AUTH_SYS when refused.
+    # Only images whose kernel carries rdma_rxe and rpcrdma.  Skips (77)
+    # without CHIMERA_KVM_RXE_PROVIDER, a fixed rxe provider
+    # (kvm/build_rxe_provider.sh).
+    if(IMAGE_NAME STREQUAL "ubuntu2404" OR IMAGE_NAME STREQUAL "ubuntu2604")
+        set(RDMA_KRB_CASES
+            "krb5_rw_memfs_nfs3:3:krb5:"
+            "krb5_rw_memfs_nfs4.1:4.1:krb5:"
+            "sys_keytab_rw_memfs_nfs4.1:4.1:sys:"
+            "krb5i_deny_memfs_nfs3:3:krb5i:1"
+            "krb5i_deny_memfs_nfs4.1:4.1:krb5i:1"
+            "krb5p_deny_memfs_nfs3:3:krb5p:1"
+            "krb5p_deny_memfs_nfs4.1:4.1:krb5p:1")
+        foreach(rdma_krb_case ${RDMA_KRB_CASES})
+            string(REPLACE ":" ";" rdma_krb_fields "${rdma_krb_case}")
+            list(GET rdma_krb_fields 0 rdma_krb_name)
+            list(GET rdma_krb_fields 1 rdma_krb_vers)
+            list(GET rdma_krb_fields 2 rdma_krb_sec)
+            list(LENGTH rdma_krb_fields rdma_krb_nfields)
+            set(rdma_krb_env "MOUNT_SEC=${rdma_krb_sec}")
+            if(rdma_krb_nfields GREATER 3)
+                list(GET rdma_krb_fields 3 rdma_krb_deny)
+                if(rdma_krb_deny)
+                    list(APPEND rdma_krb_env "NFS_EXPECT_DENY=1")
+                endif()
+            endif()
+            add_test(NAME chimera/kvm/${IMAGE_NAME}/kerberos_rdma/${rdma_krb_name}
+                COMMAND bash ${NFS_RDMA_KRB_WRAPPER}
+                        ${IMAGE_DIR}/vmlinuz ${IMAGE_DIR}/rootfs.qcow2
+                        ${CHIMERA_BINARY} ${rdma_krb_vers})
+            set_tests_properties(chimera/kvm/${IMAGE_NAME}/kerberos_rdma/${rdma_krb_name}
+                PROPERTIES LABELS "kvm;${IMAGE_NAME};rpcsec_gss;rdma" PROCESSORS 4
+                SKIP_RETURN_CODE 77
+                TIMEOUT 600
+                ENVIRONMENT "${rdma_krb_env}")
+        endforeach()
+    endif()
 
     # NFS cthon04 tests
     foreach(nfsver ${NFS_VERSIONS})

@@ -11,7 +11,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
 
@@ -28,6 +28,15 @@ jobs:
           mkdir -p rt rtimg
           docker export "$cid" | sudo tar -x -C rt
           docker rm "$cid"
+          # Replace the stock rdma-core 61.0 rxe provider with one built from
+          # v61.2 (fixes wr_set_inline_data_list and wr_set_sge_list lengths).
+          prov=rt/usr/lib/x86_64-linux-gnu/libibverbs/librxe-rdmav59.so
+          md5sum "$prov"
+          docker run --name rxebuild -i ubuntu:26.04 bash -s /tmp < .github/rxe-probe/build-rxe.sh
+          docker cp rxebuild:/tmp/librxe-rdmav59.so librxe-rdmav59.so
+          docker rm rxebuild
+          sudo install -m 0644 librxe-rdmav59.so "$prov"
+          md5sum "$prov"
           sudo mkdir -p rt/probe
           sudo cp .github/rxe-probe/guest6.sh .github/rxe-probe/guest-server.sh .github/rxe-probe/guest-client.sh rt/probe/
           sudo du -sh rt

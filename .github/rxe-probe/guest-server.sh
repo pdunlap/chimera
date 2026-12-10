@@ -1,4 +1,5 @@
 #!/bin/sh
+echo "rxe provider: $(md5sum /rt/usr/lib/x86_64-linux-gnu/libibverbs/librxe-rdmav59.so)"
 # Server guest (10.0.0.2): chimera chrooted in /rt, RDMA listener on rxe0.
 set -x
 uname -r

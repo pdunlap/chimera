@@ -29,7 +29,7 @@ jobs:
           docker export "$cid" | sudo tar -x -C rt
           docker rm "$cid"
           sudo mkdir -p rt/probe
-          sudo cp .github/rxe-probe/guest6.sh rt/probe/
+          sudo cp .github/rxe-probe/guest6.sh .github/rxe-probe/guest-server.sh .github/rxe-probe/guest-client.sh rt/probe/
           sudo du -sh rt
           sudo mke2fs -q -t ext4 -d rt rtimg/rt.img 2G
           ls -l rtimg
@@ -39,10 +39,10 @@ jobs:
         with:
           arch: amd64
 
-      - name: Guests run chimera and mount it over RDMA
+      - name: Two guests, chimera in one, NFS over RDMA from the other
         run: |
           docker run --rm --privileged \
             -v "${{ github.workspace }}:/workspace" \
             -v "${{ github.workspace }}/oras:/usr/local/bin/oras:ro" \
             ghcr.io/chimera-nas/chimera-dev:7523b504e2090fc082e2c7cbbcf8ee8cce27b867-amd64 \
-            bash /workspace/.github/rxe-probe/container6.sh
+            bash /workspace/.github/rxe-probe/container10.sh

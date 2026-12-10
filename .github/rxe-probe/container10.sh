@@ -5,7 +5,7 @@
 set -x
 qemu_guest() {   # ns tap ip test_cmd log
     ip netns exec "$1" timeout 420 qemu-system-x86_64 \
-        -enable-kvm -smp 2 -m 2G -cpu host \
+        -enable-kvm -smp 2 -m 3G -cpu host \
         -kernel "$dir/vmlinuz" \
         -M microvm,acpi=on,rtc=on,pit=on,pcie=on \
         -nodefaults \
@@ -16,7 +16,7 @@ qemu_guest() {   # ns tap ip test_cmd log
         -serial file:"$5" -nographic -no-reboot \
         -append "root=/dev/vda rw console=ttyS0 net.ifnames=0 biosdevname=0 mitigations=off tsc=reliable panic=-1 guest_ip=$3 test_cmd=\"$4\" init=/init.sh"
 }
-for img in ubuntu2604 ubuntu2404; do
+for img in ubuntu2604; do
     echo "=== guests ${img} ==="
     dir=/kvm/${img}
     KVM_IMAGE_VERSION=v1.9.0 bash /workspace/kvm/fetch_vm_image.sh "$dir" "$img" || { echo "fetch ${img} failed"; continue; }

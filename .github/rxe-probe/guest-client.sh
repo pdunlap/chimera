@@ -11,6 +11,11 @@ for i in $(seq 1 60); do
     sleep 1
 done
 sleep 3
+T=/sys/kernel/tracing
+mountpoint -q $T || mount -t tracefs nodev $T
+echo 8192 > $T/buffer_size_kb
+echo 1 > $T/events/rpcrdma/enable; echo "rpcrdma trace rc=$?"
+echo 1 > $T/events/sunrpc/enable
 check() {
     label=$1; shift
     mkdir -p /mnt/t
@@ -20,6 +25,9 @@ check() {
     dmesg | grep -i -E 'rpcrdma|xprtrdma' | tail -10
     wait $mp; rc=$?
     echo "mount $label rc=$rc"
+    echo "--- trace $label (rpcrdma + sunrpc) ---"
+    grep -v -E 'svc_|cache_' $T/trace | tail -150
+    echo > $T/trace
     if [ $rc -eq 0 ]; then
         grep /mnt/t /proc/mounts
         dd if=/dev/urandom of=/tmp/src bs=1M count=8 2>/dev/null
@@ -30,7 +38,7 @@ check() {
     fi
 }
 check tcp_v3 vers=3,proto=tcp,nolock
-check tcp_v41 vers=4.1,proto=tcp
+echo > $T/trace
 check rdma_v3 vers=3,proto=rdma,port=20049,nolock,mountport=20048,mountproto=tcp
 check rdma_v41 vers=4.1,proto=rdma,port=20049
 rdma statistic show link rxe0/1 | head -5

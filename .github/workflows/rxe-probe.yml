@@ -21,7 +21,7 @@ jobs:
       - name: Pack the chimera runtime image as a guest disk
         run: |
           set -x
-          img=ghcr.io/chimera-nas/chimera:latest-amd64
+          img=ghcr.io/chimera-nas/chimera:latest-debug-amd64
           docker pull -q "$img"
           docker image inspect "$img" --format '{{.Created}} {{index .RepoDigests 0}}'
           cid=$(docker create "$img")
@@ -31,7 +31,7 @@ jobs:
           sudo mkdir -p rt/probe
           sudo cp .github/rxe-probe/guest6.sh .github/rxe-probe/guest-server.sh .github/rxe-probe/guest-client.sh rt/probe/
           sudo du -sh rt
-          sudo mke2fs -q -t ext4 -d rt rtimg/rt.img 2G
+          sudo mke2fs -q -t ext4 -d rt rtimg/rt.img 6G
           ls -l rtimg
 
       - name: Fetch oras CLI

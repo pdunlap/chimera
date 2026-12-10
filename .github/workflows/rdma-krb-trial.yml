@@ -1,0 +1,45 @@
+name: rdma krb trial
+
+on:
+  push:
+    branches: [chim-437-trial]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Fetch oras CLI
+        uses: ./.github/actions/fetch-oras
+        with:
+          arch: amd64
+
+      - name: Build chimera, run the kerberos_rdma KVM tests
+        run: |
+          df -h /
+          docker run --rm --privileged \
+            -v "${{ github.workspace }}:/workspace" \
+            -v "${{ github.workspace }}/oras:/usr/local/bin/oras:ro" \
+            -v /build -w /build \
+            ghcr.io/chimera-nas/chimera-dev:a60e45e9eb0a7fc0994f48b18f2ec9446ebe2994-amd64 \
+            bash -euxc '
+              cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DKVM_TESTING=ON -DKVM_FETCH_IMAGES=OFF /workspace >/dev/null
+              ninja chimera
+              CHIMERA_KVM_RXE_PROVIDER=$(/workspace/kvm/build_rxe_provider.sh /tmp/rxe-provider)
+              export CHIMERA_KVM_RXE_PROVIDER
+              ctest -C extended -N -R kerberos_rdma
+              rc=0
+              for img in ubuntu2604 ubuntu2404; do
+                ninja kvm_${img}_image
+                ctest -C extended -L ^${img}$ -R /kerberos_rdma/ --output-on-failure --timeout 600 -j 4 || rc=1
+                rm -rf /kvm/${img}
+              done
+              exit $rc'

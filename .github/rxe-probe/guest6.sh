@@ -1,0 +1,65 @@
+#!/bin/sh
+# Runs inside the KVM guest from the payload disk (/rt = the chimera runtime
+# image's filesystem).  chimera runs chrooted in /rt on the guest kernel, in
+# the guest's init_net, and the guest mounts it over TCP, then over RDMA.
+set -x
+uname -r
+ulimit -l unlimited
+modprobe rdma_rxe; modprobe rdma_ucm; modprobe rpcrdma
+rdma link add rxe0 type rxe netdev eth0; echo "guest rdma link add rc=$?"
+rdma link show
+
+mount --rbind /dev /rt/dev
+mount -t proc proc /rt/proc
+mount --rbind /sys /rt/sys
+mkdir -p /rt/tmp && mount -t tmpfs tmpfs /rt/tmp
+ls /rt/dev/infiniband
+
+cat > /rt/tmp/chimera.json <<'EOF'
+{
+    "server": {
+        "nfs_enabled": true,
+        "threads": 2,
+        "delegation_threads": 2,
+        "external_portmap": false,
+        "rdma": true,
+        "rdma_hostname": "10.0.0.2",
+        "rdma_port": 20049
+    },
+    "mounts": { "share": { "module": "memfs", "path": "/" } },
+    "exports": { "/share": { "path": "/share" } }
+}
+EOF
+
+chroot /rt /usr/local/sbin/chimera -v; echo "chimera -v rc=$?"
+chroot /rt /bin/sh -c 'ulimit -l unlimited; exec /usr/local/sbin/chimera -c /tmp/chimera.json' > /tmp/chimera.log 2>&1 &
+cpid=$!
+for i in $(seq 1 30); do
+    if ss -ltn | grep -q ':2049 '; then break; fi
+    sleep 1
+done
+ss -ltnp
+kill -0 $cpid && echo "chimera running" || { echo "chimera exited"; cat /tmp/chimera.log; }
+
+check() {
+    label=$1; shift
+    mkdir -p /mnt/t
+    timeout 60 mount -t nfs -o "$@" 10.0.0.2:/share /mnt/t; rc=$?
+    echo "mount $label rc=$rc"
+    if [ $rc -eq 0 ]; then
+        grep /mnt/t /proc/mounts
+        dd if=/dev/urandom of=/tmp/src bs=1M count=8 2>/dev/null
+        cp /tmp/src /mnt/t/f_$label && sync
+        echo 3 > /proc/sys/vm/drop_caches
+        cmp /tmp/src /mnt/t/f_$label; echo "readback $label rc=$?"
+        umount /mnt/t; echo "umount $label rc=$?"
+    fi
+}
+check tcp_v3 vers=3,proto=tcp,nolock
+check rdma_v3 vers=3,proto=rdma,port=20049,nolock
+check rdma_v41 vers=4.1,proto=rdma,port=20049
+rdma statistic show link rxe0/1 2>/dev/null | head -5
+echo "--- chimera log tail ---"
+tail -40 /tmp/chimera.log
+kill $cpid
+exit 0

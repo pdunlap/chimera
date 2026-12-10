@@ -886,8 +886,8 @@ jobs:
                   case "$CATEGORY" in
                     *-nfstest) ;;
                     *)
-                      CHIMERA_KVM_RXE_PROVIDER=$(/workspace/kvm/build_rxe_provider.sh /tmp/rxe-provider)
-                      export CHIMERA_KVM_RXE_PROVIDER
+                      CHIMERA_RXE_PROVIDER=$(/workspace/kvm/build_rxe_provider.sh /tmp/rxe-provider)
+                      export CHIMERA_RXE_PROVIDER
                       ;;
                   esac
                   ;;

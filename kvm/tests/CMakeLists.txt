@@ -423,8 +423,8 @@ foreach(image_spec ${KVM_IMAGES})
     # fallback: under NFSv4.1 it first sends its state-management calls with
     # its machine credential under krb5i, and switches to AUTH_SYS when refused.
     # Only images whose kernel carries rdma_rxe and rpcrdma.  Skips (77)
-    # without CHIMERA_KVM_RXE_PROVIDER, a fixed rxe provider
-    # (kvm/build_rxe_provider.sh).
+    # without CHIMERA_RXE_PROVIDER, a fixed rxe provider
+    # (kvm/build_rxe_provider.sh); "soft_roce" selects the tests that need one.
     if(IMAGE_NAME STREQUAL "ubuntu2404" OR IMAGE_NAME STREQUAL "ubuntu2604")
         set(RDMA_KRB_CASES
             "krb5_rw_memfs_nfs3:3:krb5:"
@@ -452,7 +452,7 @@ foreach(image_spec ${KVM_IMAGES})
                         ${IMAGE_DIR}/vmlinuz ${IMAGE_DIR}/rootfs.qcow2
                         ${CHIMERA_BINARY} ${rdma_krb_vers})
             set_tests_properties(chimera/kvm/${IMAGE_NAME}/kerberos_rdma/${rdma_krb_name}
-                PROPERTIES LABELS "kvm;${IMAGE_NAME};rpcsec_gss;rdma" PROCESSORS 4
+                PROPERTIES LABELS "kvm;${IMAGE_NAME};rpcsec_gss;rdma;soft_roce" PROCESSORS 4
                 SKIP_RETURN_CODE 77
                 TIMEOUT 600
                 ENVIRONMENT "${rdma_krb_env}")

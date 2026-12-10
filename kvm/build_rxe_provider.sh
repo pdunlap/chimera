@@ -8,7 +8,7 @@
 # Builds the Soft-RoCE (rxe) userspace provider from an rdma-core stable tag and
 # leaves it in <out_dir>, under the same file name as the installed provider.
 # kvm_nfs_rdma_kerberos_test_wrapper.sh puts it in place of the installed one in
-# its server guest (CHIMERA_KVM_RXE_PROVIDER).
+# its server guest (CHIMERA_RXE_PROVIDER).
 #
 # Why: the rxe provider in rdma-core before 61.2 / 62.2 / 63.2 / 64.0 builds
 # ibv_wr_* send requests with the wrong length.  wr_set_inline_data_list never

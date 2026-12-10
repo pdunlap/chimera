@@ -24,19 +24,32 @@
 #   10.0.0.3  client guest: krb5.conf + machine keytab + rpc.gssd, an rxe
 #             device on its eth0, and the mount
 #
-# The server guest uses the rxe provider named by CHIMERA_KVM_RXE_PROVIDER in
-# place of the installed one (see build_rxe_provider.sh: the one Ubuntu 26.04
-# ships sends empty replies).  Skips (exit 77) without it, without /dev/kvm or
-# without the krb5 tooling.
+# The server guest uses the rxe provider named by CHIMERA_RXE_PROVIDER in place
+# of the installed one (see build_rxe_provider.sh: the one Ubuntu 26.04 ships
+# sends empty replies).  Set CHIMERA_RXE_STOCK_OK=1 instead once the installed
+# provider carries the fixes.
+#
+# Skips (exit 77) without a working provider, /dev/kvm or the krb5 tooling.
+# With CHIMERA_REQUIRE_RDMA=1 each of those fails (exit 1) instead, so an RDMA
+# lane cannot pass by skipping.
 
 set -u
 
 source "$(dirname "${BASH_SOURCE[0]}")/../scripts/chimera_clientid_test_env.sh"
 
-if [ "$(uname -m)" != "x86_64" ]; then
-    echo "[kvm_rdma_krb] SKIP: x86_64 only" >&2
+log() { echo "[kvm_rdma_krb] $*" >&2; }
+
+# A missing prerequisite skips the test, unless the lane requires RDMA.
+skip() {
+    if [ "${CHIMERA_REQUIRE_RDMA:-0}" = 1 ]; then
+        log "FAIL (CHIMERA_REQUIRE_RDMA=1): $*"
+        exit 1
+    fi
+    log "SKIP: $*"
     exit 77
-fi
+}
+
+[ "$(uname -m)" = "x86_64" ] || skip "x86_64 only"
 QEMU_BIN="qemu-system-x86_64"
 QEMU_MACHINE="-M microvm,acpi=on,rtc=on,pit=on,pcie=on"
 
@@ -72,8 +85,6 @@ CONFIG_FILE="${SESSION_DIR}/chimera.json"
 SERVER_LOG=$(mktemp /tmp/kvm_rkrb_server_XXXXXX.log)
 CLIENT_LOG=$(mktemp /tmp/kvm_rkrb_client_XXXXXX.log)
 
-log() { echo "[kvm_rdma_krb] $*" >&2; }
-
 cleanup() {
     echo "=== Server guest serial log ==="
     cat "$SERVER_LOG" 2>/dev/null
@@ -105,25 +116,26 @@ cleanup() {
 trap cleanup EXIT
 
 check_requirements() {
-    if [ ! -e /dev/kvm ]; then
-        log "SKIP: /dev/kvm not available"
-        exit 77
-    fi
+    [ -e /dev/kvm ] || skip "/dev/kvm not available"
     local cmd
     for cmd in kdb5_util krb5kdc kadmin.local; do
-        command -v "$cmd" &>/dev/null || { log "SKIP: missing $cmd"; exit 77; }
+        command -v "$cmd" &>/dev/null || skip "missing $cmd"
     done
-    if [ -z "${CHIMERA_KVM_RXE_PROVIDER:-}" ] || [ ! -f "${CHIMERA_KVM_RXE_PROVIDER}" ]; then
-        log "SKIP: CHIMERA_KVM_RXE_PROVIDER does not name a built rxe provider (kvm/build_rxe_provider.sh)"
-        exit 77
+    PROVIDER=""
+    STOCK_PROVIDER=""
+    if [ -n "${CHIMERA_RXE_PROVIDER:-}" ]; then
+        [ -r "${CHIMERA_RXE_PROVIDER}" ] ||
+            skip "CHIMERA_RXE_PROVIDER=${CHIMERA_RXE_PROVIDER} is not readable"
+        STOCK_PROVIDER=$(ls /usr/lib/*/libibverbs/"$(basename "${CHIMERA_RXE_PROVIDER}")" 2>/dev/null | head -1)
+        if [ -z "$STOCK_PROVIDER" ]; then
+            log "$(basename "${CHIMERA_RXE_PROVIDER}") is not the installed rxe provider's name"
+            exit 1
+        fi
+        # The server guest reads both through its view of this container's root.
+        PROVIDER=$(readlink -f "${CHIMERA_RXE_PROVIDER}")
+    elif [ "${CHIMERA_RXE_STOCK_OK:-0}" != 1 ]; then
+        skip "no patched soft-RoCE provider (set CHIMERA_RXE_PROVIDER, see kvm/build_rxe_provider.sh, or CHIMERA_RXE_STOCK_OK=1 if the stock one is fixed)"
     fi
-    STOCK_PROVIDER=$(ls /usr/lib/*/libibverbs/"$(basename "${CHIMERA_KVM_RXE_PROVIDER}")" 2>/dev/null | head -1)
-    if [ -z "$STOCK_PROVIDER" ]; then
-        log "$(basename "${CHIMERA_KVM_RXE_PROVIDER}") is not the installed rxe provider's name"
-        exit 1
-    fi
-    # The server guest reads both through its view of this container's root.
-    PROVIDER=$(readlink -f "${CHIMERA_KVM_RXE_PROVIDER}")
 }
 
 setup_kdc() {
@@ -229,9 +241,15 @@ set -x
 ulimit -l unlimited
 modprobe rdma_rxe && modprobe rdma_ucm || { echo "RXE_MODULES_MISSING"; exit 1; }
 rdma link add rxe0 type rxe netdev eth0 || { echo "RXE_LINK_FAILED"; exit 1; }
-# The provider first: it may live under /tmp, which gets a tmpfs below.
+EOF
+    if [ -n "${PROVIDER}" ]; then
+        # The provider first: it may live under /tmp, which gets a tmpfs below.
+        cat >> "${SESSION_DIR}/server.sh" <<EOF
 mount --bind /rt${PROVIDER} /rt${STOCK_PROVIDER} || { echo "RXE_PROVIDER_BIND_FAILED"; exit 1; }
 md5sum /rt${PROVIDER} /rt${STOCK_PROVIDER}
+EOF
+    fi
+    cat >> "${SESSION_DIR}/server.sh" <<EOF
 mount --rbind /dev /rt/dev
 mount -t proc proc /rt/proc
 mount --rbind /sys /rt/sys

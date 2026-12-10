@@ -228,13 +228,14 @@ set -x
 ulimit -l unlimited
 modprobe rdma_rxe && modprobe rdma_ucm || { echo "RXE_MODULES_MISSING"; exit 1; }
 rdma link add rxe0 type rxe netdev eth0 || { echo "RXE_LINK_FAILED"; exit 1; }
+# The provider first: it may live under /tmp, which gets a tmpfs below.
+mount --bind /rt${PROVIDER} /rt${STOCK_PROVIDER} || { echo "RXE_PROVIDER_BIND_FAILED"; exit 1; }
+md5sum /rt${PROVIDER} /rt${STOCK_PROVIDER}
 mount --rbind /dev /rt/dev
 mount -t proc proc /rt/proc
 mount --rbind /sys /rt/sys
 mount -t tmpfs tmpfs /rt/tmp
 mount -t tmpfs tmpfs /rt/run
-mount --bind /rt${PROVIDER} /rt${STOCK_PROVIDER}
-md5sum /rt${STOCK_PROVIDER}
 exec chroot /rt env \\
     KRB5_CONFIG=${KRB_DIR}/krb5.conf KRB5_KTNAME=${SERVER_KEYTAB} \\
     CHIMERA_NODE_ID=${CHIMERA_NODE_ID} CHIMERA_INSTANCE=${CHIMERA_INSTANCE} \\
@@ -310,7 +311,7 @@ EOF
 # Mount a 9p share in the guest, retrying: under ctest the 9p device can race
 # the guest's first probe (see kvm_nfs_kerberos_test_wrapper.sh).
 mount_9p_cmd() {   # tag dir extra_opts
-    echo "modprobe 9pnet_virtio; modprobe 9p; mkdir -p $2; for i in 1 2 3 4 5 6 7 8 9 10; do mount -t 9p -o trans=virtio,version=9p2000.L,msize=1048576$3 $1 $2 && break; sleep 1; done"
+    echo "modprobe 9pnet_virtio; modprobe 9p; mkdir -p $2; for i in 1 2 3 4 5 6 7 8 9 10; do mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000${3:-} $1 $2 && break; sleep 1; done"
 }
 
 run_guest() {   # tap ip mac log cmd [qemu args...]

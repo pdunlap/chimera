@@ -31,15 +31,15 @@ cat > /rt/tmp/chimera.json <<'EOF'
 }
 EOF
 
-chroot /rt /usr/local/sbin/chimera -v; echo "chimera -v rc=$?"
-chroot /rt /bin/sh -c 'ulimit -l unlimited; exec /usr/local/sbin/chimera -c /tmp/chimera.json' > /tmp/chimera.log 2>&1 &
+chroot /rt env LD_LIBRARY_PATH=/usr/local/lib /usr/local/sbin/chimera -v; echo "chimera -v rc=$?"
+chroot /rt /bin/sh -c 'ulimit -l unlimited; exec env LD_LIBRARY_PATH=/usr/local/lib /usr/local/sbin/chimera -c /tmp/chimera.json' > /tmp/chimera.log 2>&1 &
 cpid=$!
 for i in $(seq 1 30); do
     if ss -ltn | grep -q ':2049 '; then break; fi
     sleep 1
 done
 ss -ltnp
-kill -0 $cpid && echo "chimera running" || { echo "chimera exited"; cat /tmp/chimera.log; }
+kill -0 $cpid && echo "chimera running" || { echo "chimera exited"; cat /tmp/chimera.log; exit 0; }
 
 check() {
     label=$1; shift

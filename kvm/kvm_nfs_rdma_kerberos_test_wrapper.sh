@@ -220,6 +220,7 @@ EOF
 
 # Server guest: an rxe device on eth0, this container's root at /rt (read-only)
 # with the fixed provider bound over the installed one, chimera chrooted there.
+# Only /tmp and /run are writable, so the Kerberos replay cache goes to /tmp.
 generate_server_script() {
     chimera_clientid_test_env   # a fresh supervisor grant per start
     cat > "${SESSION_DIR}/server.sh" <<EOF
@@ -237,7 +238,7 @@ mount --rbind /sys /rt/sys
 mount -t tmpfs tmpfs /rt/tmp
 mount -t tmpfs tmpfs /rt/run
 exec chroot /rt env \\
-    KRB5_CONFIG=${KRB_DIR}/krb5.conf KRB5_KTNAME=${SERVER_KEYTAB} \\
+    KRB5_CONFIG=${KRB_DIR}/krb5.conf KRB5_KTNAME=${SERVER_KEYTAB} KRB5RCACHEDIR=/tmp \\
     CHIMERA_NODE_ID=${CHIMERA_NODE_ID} CHIMERA_INSTANCE=${CHIMERA_INSTANCE} \\
     CHIMERA_GENERATION=${CHIMERA_GENERATION} \\
     ${CHIMERA_BINARY} -c ${CONFIG_FILE}
@@ -275,6 +276,18 @@ for i in \$(seq 1 180); do
 done
 sleep 1
 mkdir -p /mnt/t
+EOF
+
+    if [ -n "${NFS_EXPECT_DENY:-}" ]; then
+        # A refusal proves nothing if Kerberos fails altogether: first a
+        # sec=krb5 mount on the same setup has to work.
+        cat >> "${CLIENT_SHARE}/client.sh" <<EOF
+timeout 120 mount -t nfs -o ${opts/sec=${MOUNT_SEC}/sec=krb5} ${SERVER_HOST}:/share /mnt/t || { echo "RDMA_KRB_DENY_PRECHECK_FAILED"; exit 1; }
+umount /mnt/t || { echo "RDMA_KRB_DENY_PRECHECK_UMOUNT_FAILED"; exit 1; }
+EOF
+    fi
+
+    cat >> "${CLIENT_SHARE}/client.sh" <<EOF
 timeout 120 mount -t nfs -o ${opts} ${SERVER_HOST}:/share /mnt/t 2>/tmp/mnterr
 rc=\$?
 cat /tmp/mnterr

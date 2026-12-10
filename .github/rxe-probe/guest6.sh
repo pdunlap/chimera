@@ -18,15 +18,19 @@ ls /rt/dev/infiniband
 cat > /rt/tmp/chimera.json <<'EOF'
 {
     "server": {
-        "nfs_enabled": true,
         "threads": 2,
-        "delegation_threads": 2,
-        "external_portmap": false,
-        "rdma": true,
-        "rdma_hostname": "10.0.0.2",
-        "rdma_port": 20049
+        "protocols": {
+            "nfs": {
+                "enabled": true,
+                "rdma": true,
+                "rdma_hostname": "10.0.0.2",
+                "rdma_port": 20049,
+                "versions": { "3": { "external_portmap": false } }
+            }
+        }
     },
-    "mounts": { "share": { "module": "memfs", "path": "/" } },
+    "filesystems": { "fs0": { "module": "memfs" } },
+    "mounts": { "share": { "module": "memfs", "path": "fs0" } },
     "exports": { "/share": { "path": "/share" } }
 }
 EOF
